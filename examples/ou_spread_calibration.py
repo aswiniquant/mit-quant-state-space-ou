@@ -132,6 +132,32 @@ def main() -> None:
     if inf_summary.boundary_warning is not None:
         print(f"Warning: {inf_summary.boundary_warning}")
 
+    print("\n--- Specification Diagnostics Summary ---")
+    print(
+        f"Well-specified (kappa={true_kappa:.2f}, R_noise={obs_noise_std:.3f}): "
+        f"pass={spec_diag.passes_specification} | "
+        f"var_ratio={spec_diag.variance_ratio:.4f} | "
+        f"mean_|z|={spec_diag.mean_abs_z:.4f} | "
+        f"LB_stat={spec_diag.ljung_box_stat:.4f} (p={spec_diag.ljung_box_pvalue:.4f})"
+    )
+    kf_kappa_miss = filter_ou_observations(
+        y_obs=y_with_gaps,
+        kappa=true_kappa * 8.0,
+        mu=true_mu,
+        sigma=true_sigma,
+        obs_noise_std=obs_noise_std,
+        dt=dts,
+        stationary_prior=True,
+    )
+    spec_kappa_miss = assess_innovation_specification(kf_kappa_miss)
+    print(
+        f"Misspecified kappa ({true_kappa * 8.0:.2f}x true): "
+        f"pass={spec_kappa_miss.passes_specification} | "
+        f"var_ratio={spec_kappa_miss.variance_ratio:.4f} | "
+        f"mean_|z|={spec_kappa_miss.mean_abs_z:.4f} | "
+        f"LB_stat={spec_kappa_miss.ljung_box_stat:.4f} (p={spec_kappa_miss.ljung_box_pvalue:.4f})"
+    )
+
 
 if __name__ == "__main__":
     main()

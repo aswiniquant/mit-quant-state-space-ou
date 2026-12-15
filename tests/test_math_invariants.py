@@ -380,3 +380,15 @@ def test_innovation_specification_diagnostic_power() -> None:
         dt=dt,
     )
     assert not assess_innovation_specification(kf_jump).passes_specification
+
+    # 5. Misspecified kappa (severely over-stated mean reversion) distorts dynamics/variance
+    kf_bad_kappa = filter_ou_observations(
+        y_obs=y_true,
+        kappa=true_kappa * 10.0,
+        mu=true_mu,
+        sigma=true_sigma,
+        obs_noise_std=true_noise,
+        dt=dt,
+    )
+    rep_bad_kappa = assess_innovation_specification(kf_bad_kappa)
+    assert not rep_bad_kappa.passes_specification
