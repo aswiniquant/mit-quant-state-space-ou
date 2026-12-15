@@ -392,3 +392,48 @@ def profile_log_likelihood_kappa(
         half_life_hat=ou_half_life(kappa_hat),
         near_boundary_kappa=near_boundary,
     )
+
+
+def timestamps_to_dts(timestamps: Sequence[float] | np.ndarray) -> np.ndarray:
+    """Convert a strictly increasing sequence of observation timestamps t_1..t_T into step deltas.
+
+    Uses dt_0 = t_0 (assuming t=0 origin) and dt_k = t_k - t_{k-1} for k >= 1.
+    """
+    t_arr = np.asarray(list(timestamps), dtype=np.float64)
+    if t_arr.ndim != 1 or t_arr.size < 1:
+        raise ValueError("timestamps must be a non-empty 1D sequence.")
+    if not np.all(np.isfinite(t_arr)):
+        raise ValueError("timestamps must contain only finite values.")
+    dts = np.empty_like(t_arr)
+    dts[0] = t_arr[0]
+    dts[1:] = np.diff(t_arr)
+    if np.any(dts < 0.0):
+        raise ValueError("timestamps must be non-decreasing with non-negative increments.")
+    return dts
+
+
+def collapse_missing_observations(
+    y_obs: np.ndarray,
+    dts: Sequence[float] | np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Omit non-finite (NaN) observation slots while summing elapsed dt across gaps.
+
+    For a single missing observation at index k with step dt_k followed by index k+1 with
+    step dt_{k+1}, omitting index k yields a combined transition interval dt_k + dt_{k+1}.
+    """
+    y_arr = np.asarray(y_obs, dtype=np.float64).reshape(-1)
+    dt_arr = np.asarray(list(dts), dtype=np.float64).reshape(-1)
+    if y_arr.shape != dt_arr.shape:
+        raise ValueError("y_obs and dts must have identical shape.")
+
+    kept_y: list[float] = []
+    kept_dt: list[float] = []
+    accum_dt = 0.0
+    for y_val, dt_val in zip(y_arr, dt_arr):
+        accum_dt += float(dt_val)
+        if math.isfinite(float(y_val)):
+            kept_y.append(float(y_val))
+            kept_dt.append(accum_dt)
+            accum_dt = 0.0
+
+    return np.asarray(kept_y, dtype=np.float64), np.asarray(kept_dt, dtype=np.float64)

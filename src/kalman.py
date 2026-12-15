@@ -1,4 +1,4 @@
-"""Linear-Gaussian Kalman filter, Joseph covariance update, and prediction-error likelihood."""
+"""Linear-Gaussian Kalman filter, RTS smoother, Joseph update, and prediction-error likelihood."""
 
 from __future__ import annotations
 
@@ -18,11 +18,22 @@ class KalmanFilterResult:
     P_pred: np.ndarray          # Shape: (T, d_x, d_x) — P_{k|k-1}
     x_filt: np.ndarray          # Shape: (T, d_x) — \hat{x}_{k|k}
     P_filt: np.ndarray          # Shape: (T, d_x, d_x) — P_{k|k}
-    innovations: np.ndarray     # Shape: (T, d_y) — \nu_k = y_k - H_k \hat{x}_{k|k-1}
+    innovations: np.ndarray     # Shape: (T, d_y) — \nu_k = y_k - H_k \hat{x}_{k|k-1} (NaN on missing obs)
     S_innov: np.ndarray         # Shape: (T, d_y, d_y) — S_k = H_k P_{k|k-1} H_k^T + R_k
-    kalman_gains: np.ndarray    # Shape: (T, d_x, d_y) — K_k
+    kalman_gains: np.ndarray    # Shape: (T, d_x, d_y) — K_k (zeros on missing obs)
+    obs_mask: np.ndarray        # Shape: (T,) bool — True where observation y_k is finite
     log_likelihood: float       # \ell(\vartheta) via prediction-error decomposition
     jitter_steps: int           # Count of steps requiring diagonal jitter fallback
+
+
+@dataclass(frozen=True)
+class RTSSmootherResult:
+    """Outputs of a backward Rauch-Tung-Striebel (RTS) smoothing pass over T steps."""
+
+    x_smooth: np.ndarray        # Shape: (T, d_x) — \hat{x}_{k|T}
+    P_smooth: np.ndarray        # Shape: (T, d_x, d_x) — P_{k|T}
+    smoother_gains: np.ndarray  # Shape: (T - 1, d_x, d_x) — G_k for k = 0..T-2
+    fallback_steps: int         # Count of backward steps using jitter or lstsq fallback
 
 
 def _symmetrize(mat: np.ndarray) -> np.ndarray:
@@ -79,11 +90,11 @@ def _cholesky_solve_gain_and_likelihood_terms(
     max_jitter_tries: int = 8,
 ) -> tuple[np.ndarray, float, float, bool]:
     """Factor S = L L^T (lower triangular) and compute:
-      - Kalman gain K via two triangular solves on S K^T = H P_pred^T:
-          1) Forward substitution:  L Z = H P_pred^T
-          2) Backward substitution: L^T K^T = Z  =>  K = (K^T)^T
-      - log(det(S)) = 2 * sum(log(diag(L)))
-      - quadratic form nu^T S^{-1} nu via forward substitution L z = nu -> ||z||_2^2
+    - Kalman gain K via two triangular solves on S K^T = H P_pred^T:
+              1) Forward substitution:  L Z = H P_pred^T
+              2) Backward substitution: L^T K^T = Z  =>  K = (K^T)^T
+    - log(det(S)) = 2 * sum(log(diag(L)))
+    - quadratic form nu^T S^{-1} nu via forward substitution L z = nu -> ||z||_2^2
 
     Falls back to small diagonal jitter if S is numerically near-singular.
     """
@@ -126,6 +137,35 @@ def _cholesky_solve_gain_and_likelihood_terms(
     )
 
 
+def _solve_smoother_gain(
+    P_pred_next: np.ndarray,
+    F_next: np.ndarray,
+    P_filt_curr: np.ndarray,
+    base_jitter: float = 1e-12,
+    max_jitter_tries: int = 8,
+) -> tuple[np.ndarray, bool]:
+    """Solve P_{k+1|k} G_k^T = F_{k+1} P_{k|k} for smoother gain G_k without explicit inverse."""
+    P_next_sym = _symmetrize(P_pred_next)
+    rhs = F_next @ P_filt_curr  # Shape: (d_x, d_x)
+    d_x = P_next_sym.shape[0]
+
+    for attempt in range(max_jitter_tries):
+        jitter = 0.0 if attempt == 0 else base_jitter * (10.0 ** (attempt - 1))
+        P_work = (
+            P_next_sym if jitter == 0.0 else P_next_sym + jitter * np.eye(d_x, dtype=np.float64)
+        )
+        try:
+            c_and_lower = cho_factor(P_work, lower=True, check_finite=True)
+            G_T = cho_solve(c_and_lower, rhs, check_finite=False)
+            return G_T.T, (attempt > 0)
+        except np.linalg.LinAlgError:
+            continue
+
+    # Least-squares fallback when P_{k+1|k} is singular (e.g., zero process noise & zero initial cov)
+    G_T, _, _, _ = np.linalg.lstsq(P_next_sym, rhs, rcond=None)
+    return G_T.T, True
+
+
 def _expand_per_step_matrices(
     mat_or_seq: np.ndarray | Sequence[np.ndarray],
     T: int,
@@ -163,7 +203,7 @@ def run_kalman_filter(
     u: np.ndarray | None = None,
     B: np.ndarray | Sequence[np.ndarray] | None = None,
 ) -> KalmanFilterResult:
-    """Run the linear-Gaussian Kalman filter over T time steps."""
+    """Run the linear-Gaussian Kalman filter over T time steps (supporting NaN gaps)."""
     y_arr = np.asarray(observations, dtype=np.float64)
     if y_arr.ndim == 1:
         y_arr = y_arr[:, None]
@@ -203,9 +243,10 @@ def run_kalman_filter(
     P_pred_out = np.zeros((T, d_x, d_x), dtype=np.float64)
     x_filt_out = np.zeros((T, d_x), dtype=np.float64)
     P_filt_out = np.zeros((T, d_x, d_x), dtype=np.float64)
-    innov_out = np.zeros((T, d_y), dtype=np.float64)
+    innov_out = np.full((T, d_y), np.nan, dtype=np.float64)
     S_out = np.zeros((T, d_y, d_y), dtype=np.float64)
     K_out = np.zeros((T, d_x, d_y), dtype=np.float64)
+    obs_mask_out = np.zeros(T, dtype=bool)
 
     loglik = 0.0
     jitter_steps = 0
@@ -223,30 +264,37 @@ def run_kalman_filter(
         P_pred = _symmetrize(Fk @ P_prev @ Fk.T + Qk)
 
         y_k = y_arr[k]
-        nu_k = y_k - (Hk @ x_pred)
-        S_k = _symmetrize(Hk @ P_pred @ Hk.T + Rk)
+        is_obs_valid = bool(np.all(np.isfinite(y_k)))
 
-        K_k, log_det_S_k, quad_term_k, used_jitter = _cholesky_solve_gain_and_likelihood_terms(
-            S=S_k,
-            H=Hk,
-            P_pred=P_pred,
-            nu=nu_k,
-        )
-        if used_jitter:
-            jitter_steps += 1
+        if is_obs_valid:
+            nu_k = y_k - (Hk @ x_pred)
+            S_k = _symmetrize(Hk @ P_pred @ Hk.T + Rk)
 
-        x_filt = x_pred + K_k @ nu_k
-        P_filt = joseph_covariance_update(P_pred=P_pred, H=Hk, R=Rk, K=K_k)
+            K_k, log_det_S_k, quad_term_k, used_jitter = _cholesky_solve_gain_and_likelihood_terms(
+                S=S_k,
+                H=Hk,
+                P_pred=P_pred,
+                nu=nu_k,
+            )
+            if used_jitter:
+                jitter_steps += 1
 
-        loglik += -0.5 * (d_y * log_2pi + log_det_S_k + quad_term_k)
+            x_filt = x_pred + K_k @ nu_k
+            P_filt = joseph_covariance_update(P_pred=P_pred, H=Hk, R=Rk, K=K_k)
+
+            loglik += -0.5 * (d_y * log_2pi + log_det_S_k + quad_term_k)
+            innov_out[k] = nu_k
+            S_out[k] = S_k
+            K_out[k] = K_k
+            obs_mask_out[k] = True
+        else:
+            x_filt = x_pred.copy()
+            P_filt = P_pred.copy()
 
         x_pred_out[k] = x_pred
         P_pred_out[k] = P_pred
         x_filt_out[k] = x_filt
         P_filt_out[k] = P_filt
-        innov_out[k] = nu_k
-        S_out[k] = S_k
-        K_out[k] = K_k
 
         x_prev = x_filt
         P_prev = P_filt
@@ -259,6 +307,53 @@ def run_kalman_filter(
         innovations=innov_out,
         S_innov=S_out,
         kalman_gains=K_out,
+        obs_mask=obs_mask_out,
         log_likelihood=float(loglik),
         jitter_steps=jitter_steps,
+    )
+
+
+def run_rts_smoother(
+    kf_result: KalmanFilterResult,
+    F: np.ndarray | Sequence[np.ndarray],
+) -> RTSSmootherResult:
+    """Run the backward Rauch-Tung-Striebel smoother from a KalmanFilterResult."""
+    T, d_x = kf_result.x_filt.shape
+    F_list = _expand_per_step_matrices(F, T, (d_x, d_x))
+
+    x_smooth = np.zeros((T, d_x), dtype=np.float64)
+    P_smooth = np.zeros((T, d_x, d_x), dtype=np.float64)
+    gains = np.zeros((max(T - 1, 0), d_x, d_x), dtype=np.float64)
+
+    x_smooth[-1] = kf_result.x_filt[-1]
+    P_smooth[-1] = _symmetrize(kf_result.P_filt[-1])
+    fallback_steps = 0
+
+    for k in range(T - 2, -1, -1):
+        P_pred_next = kf_result.P_pred[k + 1]
+        P_filt_curr = kf_result.P_filt[k]
+        F_next = F_list[k + 1]
+
+        G_k, used_fallback = _solve_smoother_gain(
+            P_pred_next=P_pred_next,
+            F_next=F_next,
+            P_filt_curr=P_filt_curr,
+        )
+        if used_fallback:
+            fallback_steps += 1
+
+        x_k_smooth = kf_result.x_filt[k] + G_k @ (x_smooth[k + 1] - kf_result.x_pred[k + 1])
+        P_k_smooth = _symmetrize(
+            P_filt_curr + G_k @ (P_smooth[k + 1] - P_pred_next) @ G_k.T
+        )
+
+        gains[k] = G_k
+        x_smooth[k] = x_k_smooth
+        P_smooth[k] = P_k_smooth
+
+    return RTSSmootherResult(
+        x_smooth=x_smooth,
+        P_smooth=P_smooth,
+        smoother_gains=gains,
+        fallback_steps=fallback_steps,
     )

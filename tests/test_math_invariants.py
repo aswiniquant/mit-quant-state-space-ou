@@ -170,3 +170,82 @@ def test_profile_likelihood_runs_and_reports_boundary_flag() -> None:
     assert np.all(np.isfinite(prof.profile_ll_grid))
     assert math.isfinite(prof.max_log_likelihood)
     assert isinstance(prof.near_boundary_kappa, bool)
+
+
+def test_rts_smoother_covariance_reduction_and_nan_equivalence() -> None:
+    from src.kalman import run_rts_smoother
+    from src.ou_process import (
+        build_ou_state_space_inputs,
+        collapse_missing_observations,
+        filter_ou_observations,
+        simulate_ou_exact,
+    )
+
+    rng = np.random.default_rng(20261215)
+    irregular_dts = np.array([0.05, 0.12, 0.03, 0.20, 0.08, 0.15, 0.04, 0.10, 0.07, 0.18])
+    _, _, y_full = simulate_ou_exact(
+        n_steps=irregular_dts.size,
+        kappa=1.1,
+        mu=0.25,
+        sigma=0.35,
+        dt=irregular_dts,
+        obs_noise_std=0.08,
+        rng=rng,
+    )
+
+    kf_full = filter_ou_observations(
+        y_obs=y_full,
+        kappa=1.1,
+        mu=0.25,
+        sigma=0.35,
+        obs_noise_std=0.08,
+        dt=irregular_dts,
+        stationary_prior=True,
+    )
+    _, _, F_seq, _, _, _, _, _ = build_ou_state_space_inputs(
+        kappa=1.1,
+        mu=0.25,
+        sigma=0.35,
+        obs_noise_std=0.08,
+        dt=irregular_dts,
+        n_steps=irregular_dts.size,
+        stationary_prior=True,
+    )
+    rts_full = run_rts_smoother(kf_full, F=F_seq)
+
+    # Invariant 1: Smoother covariance does not exceed filter covariance (P_{k|k} - P_{k|T} >= 0)
+    for k in range(irregular_dts.size):
+        diff_cov = kf_full.P_filt[k] - rts_full.P_smooth[k]
+        min_eig = float(np.min(np.linalg.eigvalsh(0.5 * (diff_cov + diff_cov.T))))
+        assert min_eig >= -1e-12, f"Covariance ordering violated at step {k}: min_eig={min_eig}"
+
+    # Invariant 2: NaN observation gap matches omitting observation and accumulating dt
+    y_with_nan = y_full.copy()
+    y_with_nan[3] = np.nan
+    y_with_nan[7] = np.nan
+
+    kf_nan = filter_ou_observations(
+        y_obs=y_with_nan,
+        kappa=1.1,
+        mu=0.25,
+        sigma=0.35,
+        obs_noise_std=0.08,
+        dt=irregular_dts,
+        stationary_prior=True,
+    )
+
+    y_comp, dt_comp = collapse_missing_observations(y_with_nan, irregular_dts)
+    kf_comp = filter_ou_observations(
+        y_obs=y_comp,
+        kappa=1.1,
+        mu=0.25,
+        sigma=0.35,
+        obs_noise_std=0.08,
+        dt=dt_comp,
+        stationary_prior=True,
+    )
+
+    assert np.isclose(kf_nan.log_likelihood, kf_comp.log_likelihood, rtol=1e-12, atol=1e-12)
+    kept_indices = [0, 1, 2, 4, 5, 6, 8, 9]
+    assert np.allclose(kf_nan.x_filt[kept_indices], kf_comp.x_filt, rtol=1e-12, atol=1e-12)
+    assert np.allclose(kf_nan.P_filt[kept_indices], kf_comp.P_filt, rtol=1e-12, atol=1e-12)
