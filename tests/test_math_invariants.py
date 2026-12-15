@@ -249,3 +249,134 @@ def test_rts_smoother_covariance_reduction_and_nan_equivalence() -> None:
     kept_indices = [0, 1, 2, 4, 5, 6, 8, 9]
     assert np.allclose(kf_nan.x_filt[kept_indices], kf_comp.x_filt, rtol=1e-12, atol=1e-12)
     assert np.allclose(kf_nan.P_filt[kept_indices], kf_comp.P_filt, rtol=1e-12, atol=1e-12)
+
+
+@pytest.mark.slow
+def test_fisher_info_delta_method_and_innovation_diagnostic_power() -> None:
+    from src.diagnostics import assess_innovation_specification
+    from src.ou_process import estimate_ou_fisher_and_delta_se, filter_ou_observations, simulate_ou_exact
+
+    rng = np.random.default_rng(20261216)
+    n_steps = 220
+    dt = 0.05
+    true_kappa = 1.4
+    true_mu = 0.1
+    true_sigma = 0.35
+    true_noise = 0.06
+
+    _, x_true, y_true = simulate_ou_exact(
+        n_steps=n_steps,
+        kappa=true_kappa,
+        mu=true_mu,
+        sigma=true_sigma,
+        dt=dt,
+        obs_noise_std=true_noise,
+        rng=rng,
+    )
+
+    # 1. Observed Fisher info and delta-method SEs
+    inf_summary = estimate_ou_fisher_and_delta_se(
+        y_obs=y_true,
+        obs_noise_std=true_noise,
+        dt=dt,
+        kappa_grid=np.geomspace(0.1, 4.0, 10),
+    )
+    assert np.isfinite(inf_summary.se_kappa) and inf_summary.se_kappa > 0.0
+    assert np.isfinite(inf_summary.se_half_life) and inf_summary.se_half_life > 0.0
+    assert inf_summary.observed_information.shape == (3, 3)
+
+    # 2. Well-specified filter passes innovation diagnostics
+    kf_well = filter_ou_observations(
+        y_obs=y_true,
+        kappa=true_kappa,
+        mu=true_mu,
+        sigma=true_sigma,
+        obs_noise_std=true_noise,
+        dt=dt,
+    )
+    rep_well = assess_innovation_specification(kf_well)
+    assert rep_well.passes_specification
+
+    # 3. Misspecified R_k (grossly understated observation noise) inflates variance ratio / fails spec
+    kf_bad_r = filter_ou_observations(
+        y_obs=y_true,
+        kappa=true_kappa,
+        mu=true_mu,
+        sigma=true_sigma,
+        obs_noise_std=true_noise * 0.1,
+        dt=dt,
+    )
+    rep_bad_r = assess_innovation_specification(kf_bad_r)
+    assert rep_bad_r.variance_ratio > 2.0
+    assert not rep_bad_r.passes_specification
+
+    # 4. Structural jump in mu induces autocorrelation / specification failure
+    y_jump = y_true.copy()
+    y_jump[n_steps // 2 :] += 1.5
+    kf_jump = filter_ou_observations(
+        y_obs=y_jump,
+        kappa=true_kappa,
+        mu=true_mu,
+        sigma=true_sigma,
+        obs_noise_std=true_noise,
+        dt=dt,
+    )
+    rep_jump = assess_innovation_specification(kf_jump)
+    assert not rep_jump.passes_specification
+
+
+def test_innovation_specification_diagnostic_power() -> None:
+    from src.diagnostics import assess_innovation_specification
+    from src.ou_process import filter_ou_observations, simulate_ou_exact
+
+    rng = np.random.default_rng(20261216)
+    n_steps = 180
+    dt = 0.05
+    true_kappa = 1.4
+    true_mu = 0.1
+    true_sigma = 0.35
+    true_noise = 0.06
+
+    _, _, y_true = simulate_ou_exact(
+        n_steps=n_steps,
+        kappa=true_kappa,
+        mu=true_mu,
+        sigma=true_sigma,
+        dt=dt,
+        obs_noise_std=true_noise,
+        rng=rng,
+    )
+
+    kf_well = filter_ou_observations(
+        y_obs=y_true,
+        kappa=true_kappa,
+        mu=true_mu,
+        sigma=true_sigma,
+        obs_noise_std=true_noise,
+        dt=dt,
+    )
+    assert assess_innovation_specification(kf_well).passes_specification
+
+    kf_bad_r = filter_ou_observations(
+        y_obs=y_true,
+        kappa=true_kappa,
+        mu=true_mu,
+        sigma=true_sigma,
+        obs_noise_std=true_noise * 0.1,
+        dt=dt,
+    )
+    rep_bad_r = assess_innovation_specification(kf_bad_r)
+    assert rep_bad_r.variance_ratio > 2.0
+    assert not rep_bad_r.passes_specification
+
+    y_jump = y_true.copy()
+    y_jump[n_steps // 2 :] += 1.5
+    kf_jump = filter_ou_observations(
+        y_obs=y_jump,
+        kappa=true_kappa,
+        mu=true_mu,
+        sigma=true_sigma,
+        obs_noise_std=true_noise,
+        dt=dt,
+    )
+    assert not assess_innovation_specification(kf_jump).passes_specification

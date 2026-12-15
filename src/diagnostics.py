@@ -86,15 +86,16 @@ def _lag1_autocorr_1d(series: np.ndarray) -> float:
 
 def evaluate_innovation_martingale(kf_result: KalmanFilterResult) -> MartingaleDiagnostics:
     """Evaluate whitened innovation MDS properties versus cumulative innovation sums M_n."""
-    nu = kf_result.innovations
-    S = kf_result.S_innov
+    mask = kf_result.obs_mask
+    nu = kf_result.innovations[mask]
+    S = kf_result.S_innov[mask]
     T, d_y = nu.shape
 
     whitened = _whiten_innovations(nu, S)
     cum_nu = np.cumsum(nu, axis=0)
     cum_whitened = np.cumsum(whitened, axis=0)
 
-    mean_vec = np.mean(whitened, axis=0)
+    mean_vec = np.mean(whitened, axis=0) if T > 0 else np.zeros(d_y, dtype=np.float64)
     innov_mean_norm = float(np.linalg.norm(mean_vec))
 
     lag1_corrs = [_lag1_autocorr_1d(whitened[:, j]) for j in range(d_y)]
@@ -217,4 +218,75 @@ def compare_joseph_vs_naive_covariance(
         naive_min_eig=float(np.min(naive_eigs)) if naive_eigs else 0.0,
         joseph_psd_violations=joseph_violations,
         naive_psd_violations=naive_violations,
+    )
+
+
+@dataclass(frozen=True)
+class InnovationSpecificationReport:
+    """Diagnostic test results for innovation whiteness and standardized variance."""
+
+    n_valid_steps: int
+    mean_abs_z: float
+    variance_ratio: float           # Empirical variance of standardized innovations vs. 1.0
+    ljung_box_stat: float           # Box-Pierce / Ljung-Box style portmanteau statistic
+    ljung_box_pvalue: float         # Chi-square survival p-value (df = lags)
+    passes_specification: bool
+
+
+def assess_innovation_specification(
+    kf_result: KalmanFilterResult,
+    lags: int = 5,
+    alpha: float = 0.05,
+) -> InnovationSpecificationReport:
+    """Test whether whitened innovations match white noise N(0, I) or show misspecification."""
+    from scipy.stats import chi2
+
+    mask = kf_result.obs_mask
+    valid_nu = kf_result.innovations[mask]
+    valid_S = kf_result.S_innov[mask]
+    n_obs = int(valid_nu.shape[0])
+
+    if n_obs < max(lags + 2, 6):
+        return InnovationSpecificationReport(
+            n_valid_steps=n_obs,
+            mean_abs_z=0.0,
+            variance_ratio=1.0,
+            ljung_box_stat=0.0,
+            ljung_box_pvalue=1.0,
+            passes_specification=True,
+        )
+
+    z_mat = _whiten_innovations(valid_nu, valid_S)
+    # Use first channel (or norm/average across channels) for scalar portmanteau check
+    z_1d = z_mat[:, 0] if z_mat.shape[1] == 1 else np.linalg.norm(z_mat, axis=1) / np.sqrt(
+        z_mat.shape[1]
+    )
+    z_centered = z_1d - np.mean(z_1d)
+    denom = float(np.dot(z_centered, z_centered))
+
+    eff_lags = min(lags, max(1, n_obs // 4))
+    lb_stat = 0.0
+    if denom > 1e-15:
+        for h in range(1, eff_lags + 1):
+            rho_h = float(np.dot(z_centered[:-h], z_centered[h:]) / denom)
+            lb_stat += float(n_obs * (n_obs + 2) * (rho_h ** 2) / max(n_obs - h, 1))
+
+    lb_pval = float(chi2.sf(lb_stat, df=eff_lags))
+    var_ratio = float(np.var(z_1d, ddof=1))
+    mean_abs_z = float(abs(np.mean(z_1d)))
+
+    # Well-specified N(0, 1) innovations have mean near 0, variance ratio near 1, and non-significant LB
+    passes = bool(
+        (lb_pval >= alpha)
+        and (mean_abs_z <= 3.0 / np.sqrt(n_obs))
+        and (0.65 <= var_ratio <= 1.45)
+    )
+
+    return InnovationSpecificationReport(
+        n_valid_steps=n_obs,
+        mean_abs_z=mean_abs_z,
+        variance_ratio=var_ratio,
+        ljung_box_stat=float(lb_stat),
+        ljung_box_pvalue=lb_pval,
+        passes_specification=passes,
     )

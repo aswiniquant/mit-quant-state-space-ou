@@ -437,3 +437,161 @@ def collapse_missing_observations(
             accum_dt = 0.0
 
     return np.asarray(kept_y, dtype=np.float64), np.asarray(kept_dt, dtype=np.float64)
+
+
+@dataclass(frozen=True)
+class OUInferenceSummary:
+    """MLE point estimates, observed Fisher information, and delta-method standard errors."""
+
+    kappa_hat: float
+    mu_hat: float
+    sigma_hat: float
+    half_life_hat: float
+    log_likelihood: float
+    observed_information: np.ndarray   # -H_ll at (kappa_hat, mu_hat, sigma_hat)
+    param_cov: np.ndarray              # Pseudo-inverse / regularized inverse of observed info
+    se_kappa: float
+    se_mu: float
+    se_sigma: float
+    se_half_life: float
+    near_boundary_kappa: bool
+    boundary_warning: str | None
+
+
+def _joint_log_likelihood_ou(
+    y_arr: np.ndarray,
+    dts: np.ndarray,
+    kappa: float,
+    mu: float,
+    sigma: float,
+    obs_noise_std: float,
+    stationary_prior: bool = True,
+) -> float:
+    """Evaluate Kalman prediction-error log-likelihood for given (kappa, mu, sigma)."""
+    if kappa <= 0.0 or sigma <= 0.0:
+        return -np.inf
+    try:
+        res = filter_ou_observations(
+            y_obs=y_arr,
+            kappa=kappa,
+            mu=mu,
+            sigma=sigma,
+            obs_noise_std=obs_noise_std,
+            dt=dts,
+            stationary_prior=stationary_prior,
+        )
+        return float(res.log_likelihood) if math.isfinite(res.log_likelihood) else -np.inf
+    except (ValueError, np.linalg.LinAlgError):
+        return -np.inf
+
+
+def estimate_ou_fisher_and_delta_se(
+    y_obs: np.ndarray,
+    obs_noise_std: float,
+    dt: float | Sequence[float] = 1.0,
+    kappa_grid: np.ndarray | None = None,
+    stationary_prior: bool = True,
+    boundary_tol: float = 1e-3,
+) -> OUInferenceSummary:
+    """Compute MLE, observed Fisher information -grad^2 ell(theta_hat), and delta-method SEs."""
+    y_arr = np.asarray(y_obs, dtype=np.float64).reshape(-1)
+    n_steps = y_arr.shape[0]
+    if isinstance(dt, (int, float)):
+        dts = np.full(n_steps, float(dt), dtype=np.float64)
+    else:
+        dts = np.asarray(list(dt), dtype=np.float64)
+
+    prof = profile_log_likelihood_kappa(
+        y_obs=y_arr,
+        obs_noise_std=obs_noise_std,
+        dt=dts,
+        kappa_grid=kappa_grid,
+        stationary_prior=stationary_prior,
+        boundary_tol=boundary_tol,
+    )
+
+    theta_hat = np.array([prof.kappa_hat, prof.mu_hat, prof.sigma_hat], dtype=np.float64)
+    eps_vec = np.array(
+        [
+            max(1e-4 * max(abs(theta_hat[0]), 1e-3), 1e-5),
+            max(1e-4 * max(abs(theta_hat[1]), 1e-2), 1e-4),
+            max(1e-4 * max(abs(theta_hat[2]), 1e-2), 1e-4),
+        ],
+        dtype=np.float64,
+    )
+
+    def f_theta(th: np.ndarray) -> float:
+        return _joint_log_likelihood_ou(
+            y_arr=y_arr,
+            dts=dts,
+            kappa=float(th[0]),
+            mu=float(th[1]),
+            sigma=float(th[2]),
+            obs_noise_std=obs_noise_std,
+            stationary_prior=stationary_prior,
+        )
+
+    hess_ll = np.zeros((3, 3), dtype=np.float64)
+    f0 = f_theta(theta_hat)
+
+    for i in range(3):
+        ei = np.zeros(3, dtype=np.float64)
+        ei[i] = eps_vec[i]
+        f_plus = f_theta(theta_hat + ei)
+        f_minus = f_theta(theta_hat - ei)
+        if math.isfinite(f_plus) and math.isfinite(f_minus) and math.isfinite(f0):
+            hess_ll[i, i] = (f_plus - 2.0 * f0 + f_minus) / (eps_vec[i] ** 2)
+
+        for j in range(i + 1, 3):
+            ej = np.zeros(3, dtype=np.float64)
+            ej[j] = eps_vec[j]
+            f_pp = f_theta(theta_hat + ei + ej)
+            f_pm = f_theta(theta_hat + ei - ej)
+            f_mp = f_theta(theta_hat - ei + ej)
+            f_mm = f_theta(theta_hat - ei - ej)
+            if all(math.isfinite(val) for val in (f_pp, f_pm, f_mp, f_mm)):
+                val_ij = (f_pp - f_pm - f_mp + f_mm) / (4.0 * eps_vec[i] * eps_vec[j])
+                hess_ll[i, j] = val_ij
+                hess_ll[j, i] = val_ij
+
+    obs_info = 0.5 * ((-hess_ll) + (-hess_ll).T)
+    eigvals, eigvecs = np.linalg.eigh(obs_info)
+    # Regularize near-zero or negative curvature directions for numerical stability
+    clamped_eigs = np.maximum(eigvals, 1e-8)
+    param_cov = eigvecs @ np.diag(1.0 / clamped_eigs) @ eigvecs.T
+    param_cov = 0.5 * (param_cov + param_cov.T)
+
+    se_kappa = float(math.sqrt(max(param_cov[0, 0], 0.0)))
+    se_mu = float(math.sqrt(max(param_cov[1, 1], 0.0)))
+    se_sigma = float(math.sqrt(max(param_cov[2, 2], 0.0)))
+
+    # Delta method for tau_{1/2} = ln(2) / kappa: |d(tau)/d(kappa)| = ln(2) / kappa^2
+    if prof.kappa_hat > boundary_tol and math.isfinite(prof.half_life_hat):
+        deriv_tau_kappa = math.log(2.0) / (prof.kappa_hat ** 2)
+        se_half_life = float(abs(deriv_tau_kappa) * se_kappa)
+    else:
+        se_half_life = float("inf")
+
+    warning_msg: str | None = None
+    if prof.near_boundary_kappa or np.any(eigvals <= 1e-6):
+        warning_msg = (
+            f"Boundary / weak-curvature warning near kappa_hat={prof.kappa_hat:.4e} "
+            f"(min observed info eig={float(np.min(eigvals)):.4e}): "
+            "asymptotic normal / delta-method half-life SEs may be unreliable as kappa -> 0+."
+        )
+
+    return OUInferenceSummary(
+        kappa_hat=prof.kappa_hat,
+        mu_hat=prof.mu_hat,
+        sigma_hat=prof.sigma_hat,
+        half_life_hat=prof.half_life_hat,
+        log_likelihood=prof.max_log_likelihood,
+        observed_information=obs_info,
+        param_cov=param_cov,
+        se_kappa=se_kappa,
+        se_mu=se_mu,
+        se_sigma=se_sigma,
+        se_half_life=se_half_life,
+        near_boundary_kappa=prof.near_boundary_kappa,
+        boundary_warning=warning_msg,
+    )
