@@ -147,6 +147,7 @@ def test_joseph_covariance_symmetry_and_psd() -> None:
     assert report.joseph_max_skew < 1e-15
 
 
+@pytest.mark.slow
 def test_profile_likelihood_runs_and_reports_boundary_flag() -> None:
     """Profile likelihood over kappa evaluates cleanly and flags near-zero kappa accurately."""
     rng = np.random.default_rng(99)

@@ -15,3 +15,6 @@ dependencies = [
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+markers = [
+    "slow: marks slow profile-likelihood or Monte Carlo sweeps (deselect with -m 'not slow')",
+]
