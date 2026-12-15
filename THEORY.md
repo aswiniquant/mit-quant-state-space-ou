@@ -72,6 +72,16 @@ Under the linear-Gaussian model with deterministic inputs $\{u_k\}$ (or homogene
 
 ---
 
+### 2.1 Rauch–Tung–Striebel (RTS) Fixed-Interval Smoother & Missing Observations
+Given forward filtered estimates $(\hat{x}_{k|k}, P_{k|k})$ and one-step predicted covariances $P_{k+1|k}$ for $k = 1, \dots, T$:
+
+- **Missing Observations (`NaN`):** When $y_k$ is missing (`NaN`), the measurement update is skipped so $\hat{x}_{k|k} = \hat{x}_{k|k-1}$ and $P_{k|k} = P_{k|k-1}$, preserving conditional Gaussian linearity across irregular gaps.
+- **Backward Smoother Recursion:** Starting at $\hat{x}_{T|T}^s = \hat{x}_{T|T}$ and $P_{T|T}^s = P_{T|T}$, for $k = T-1, \dots, 1$ define the smoother gain $G_k$ via:
+  $$P_{k+1|k} G_k^\top = F_{k+1} P_{k|k}$$
+  solved via Cholesky/SVD/jitter linear systems rather than explicit inversion of $P_{k+1|k}$, followed by:
+  $$\hat{x}_{k|T}^s = \hat{x}_{k|k} + G_k\left(\hat{x}_{k+1|T}^s - \hat{x}_{k+1|k}\right), \qquad P_{k|T}^s = P_{k|k} + G_k\left(P_{k+1|T}^s - P_{k+1|k}\right)G_k^\top$$
+- **Covariance Reduction:** Conditioning on the full trajectory $y_{1:T}$ rather than $y_{1:k}$ reduces estimation uncertainty, yielding $P_{k|T}^s \preceq P_{k|k}$.
+
 ## 3. Theorem 2: Martingale Difference Sequence, Cumulative Martingale & Orthogonality
 
 Under the correctly specified linear-Gaussian model with respect to $\{\mathcal{F}_k^y\}_{k \ge 0}$:
@@ -123,6 +133,10 @@ For evenly spaced OU observations $x_k = \phi x_{k-1} + \mu(1 - \phi) + \varepsi
 
 ---
 
+- **Observed Fisher Information & Delta-Method Half-Life SEs:** Around $(\hat{\kappa}, \hat{\mu}, \hat{\sigma})$, the negative Hessian of the log-likelihood, $\mathcal{I}_{\text{obs}}(\hat{\vartheta}) = -\nabla^2 \ell(\hat{\vartheta})$ (regularized on near-zero/ill-conditioned directions), provides an approximate parameter covariance $\widehat{\mathrm{Cov}}(\hat{\vartheta})$. By the delta method on $\tau_{1/2}(\kappa) = \frac{\ln 2}{\kappa}$:
+  $$\widehat{\mathrm{SE}}(\widehat{\tau}_{1/2}) = \frac{\ln 2}{\hat{\kappa}^2}\,\widehat{\mathrm{SE}}(\hat{\kappa})$$
+  with explicit boundary warnings emitted when $\hat{\kappa} \to 0^+$ or curvature is weak.
+
 ## 6. Mathematical-to-`pytest` Invariant Mapping
 
 | Result / Section | Target Module | Core `pytest` Invariant in `tests/test_math_invariants.py` |
@@ -131,3 +145,5 @@ For evenly spaced OU observations $x_k = \phi x_{k-1} + \mu(1 - \phi) + \varepsi
 | **Theorem 2** | `src/diagnostics.py` | Standardized innovations have near-zero mean, unit covariance, and negligible lag-$h$ ($h \ge 1$) autocorrelation; $M_n$ follows martingale conditional expectation property. |
 | **Proposition 1** | `src/kalman.py` | Joseph update preserves symmetry ($\|P_{\text{Joseph}} - P_{\text{Joseph}}^\top\|_F \approx 0$) and PSD ($\lambda_{\min}(P_{\text{Joseph}}) \ge -\epsilon$) even under suboptimal gains or near-singular inputs. |
 | **Proposition 2 & Sec. 5.1–5.2** | `src/kalman.py`, `src/ou_process.py` | Cholesky $\log\det S_k$ and two-stage triangular gain solve match reference linear algebra on SPD inputs; OU profile likelihood matches joint MLE; $\widehat{\tau}_{1/2}$ grows sharply as $\hat{\kappa} \to 0^+$. |
+| **RTS Smoother & `NaN` Gaps** | `src/kalman.py`, `src/ou_process.py` | Smoothed covariance satisfies $P_{k|T}^s \preceq P_{k|k}$ and `NaN`-injected observation steps match omitted-timestamp filtering/smoothing. |
+| **Observed Fisher & Spec Power** | `src/ou_process.py`, `src/diagnostics.py` | Finite-difference observed Fisher info produces finite delta-method half-life SEs with $\hat{\kappa} \to 0^+$ warnings; Ljung–Box / variance checks pass under true parameters and reject misspecified $\kappa$, $R_k$, or $\mu$ jumps. |
