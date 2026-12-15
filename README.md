@@ -1,5 +1,7 @@
 # mit-quant-state-space-ou
 
+[![CI](https://github.com/aswiniquant/mit-quant-state-space-ou/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/aswiniquant/mit-quant-state-space-ou/actions/workflows/ci.yml)
+
 Linear-Gaussian Kalman filtering and Rauch–Tung–Striebel (RTS) smoothing, exact discrete Ornstein–Uhlenbeck (OU) state-space estimation with irregular time steps and missing observations, observed Fisher information with delta-method half-life standard errors, innovation diagnostics, and numerical invariant tests in Python (`NumPy`, `SciPy`).
 
 ## Architecture
