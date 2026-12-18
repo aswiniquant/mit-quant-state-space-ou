@@ -4,6 +4,8 @@
 
 Linear-Gaussian Kalman filtering and Rauch–Tung–Striebel (RTS) smoothing, exact discrete Ornstein–Uhlenbeck (OU) state-space estimation with irregular time steps and missing observations, observed Fisher information with delta-method half-life standard errors, innovation diagnostics, and numerical invariant tests in Python (`NumPy`, `SciPy`).
 
+---
+
 ## Architecture
 
 | Component | Technical Scope |
@@ -15,6 +17,8 @@ Linear-Gaussian Kalman filtering and Rauch–Tung–Striebel (RTS) smoothing, ex
 | `examples/ou_spread_calibration.py` | Reproducible end-to-end calibration and filtering benchmark covering irregular $\Delta t_k$, `NaN` observation gaps, Kalman vs. RTS RMSE against latent $X_t$, innovation diagnostics (well-specified vs. misspecified $\kappa$), and profile likelihood / delta-method standard errors. |
 | `tests/test_math_invariants.py` | Tiered `pytest` verification suite (fast default `-m "not slow"` plus `@pytest.mark.slow` calibration/Fisher checks) testing algebraic/probabilistic identities, RTS covariance reduction, `NaN`-gap equivalence, specification power, and boundary limits. |
 
+---
+
 ## Core Invariants & Numerical Safeguards
 
 - **Exact OU Discretization & $\kappa \Delta t_k \to 0^+$ Stability:** Models $x_k = e^{-\kappa \Delta t_k} x_{k-1} + \mu(1 - e^{-\kappa \Delta t_k}) + w_k$ with $w_k \sim \mathcal{N}\!\left(0, \frac{\sigma^2}{2\kappa}(1 - e^{-2\kappa \Delta t_k})\right)$, using `expm1` and a small-argument Taylor expansion to avoid cancellation and division by zero as $\kappa \Delta t_k \to 0^+$.
@@ -23,6 +27,8 @@ Linear-Gaussian Kalman filtering and Rauch–Tung–Striebel (RTS) smoothing, ex
 - **Two-Stage Cholesky Solves:** Factors $S_k = L_k L_k^\top$ to compute $\log\det S_k = 2\sum_i \ln (L_k)_{ii}$, innovation quadratic terms $\nu_k^\top S_k^{-1}\nu_k$, and Kalman gains $K_k$ via forward/backward triangular solves with bounded diagonal jitter fallback when needed.
 - **Joseph Covariance Preservation:** Updates posterior covariance via $P_{k\|k} = (I - K_k H_k)P_{k\|k-1}(I - K_k H_k)^\top + K_k R_k K_k^\top$ to preserve symmetry and positive semi-definiteness under suboptimal gains or degenerate noise settings.
 - **Innovation Diagnostics, Observed Fisher Info & $\hat{\kappa} \to 0^+$ Profiling:** Evaluates innovations $\{\nu_k\}$ alongside cumulative sum $M_n = \sum_{k=1}^n \nu_k$ and Ljung–Box / variance specification checks, computes observed Fisher information $-\nabla^2 \ell(\hat{\vartheta})$ with delta-method half-life standard errors, and flags boundary behavior as $\hat{\kappa} \to 0^+$.
+
+---
 
 ## Setup & Verification
 
@@ -35,3 +41,6 @@ pip install -e . --no-build-isolation
 pytest -v -m "not slow"
 python3 -m examples.ou_spread_calibration
 pytest -v
+```
+
+---
