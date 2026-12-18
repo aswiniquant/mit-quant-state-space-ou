@@ -17,7 +17,8 @@ Linear-Gaussian Kalman filtering and Rauch–Tung–Striebel (RTS) smoothing, ex
 | MLE & half-life | `κ = 1.75 (SE 0.66)` | `τ = 0.40` (SE `0.15`), not near boundary |
 
 <details>
-<summary>Sample CLI output (<code>examples/ou_spread_calibration.py</code>)</summary>
+
+  <summary>Sample CLI output (<code>examples/ou_spread_calibration.py</code>)</summary>
 
 ```text
 $ PYTHONPATH=. .venv/bin/python examples/ou_spread_calibration.py
@@ -32,6 +33,9 @@ Zero-noise collapse P_filt norm: 0.00e+00
 MLE: kappa_hat=1.7533 (SE=0.6642), mu_hat=-0.0361 (SE=0.0501), sigma_hat=0.2975 (SE=0.0298)
 Half-life: tau_hat=0.3953 (delta-method SE=0.1498), near_boundary=False
 ```
+
+</details>
+  
 ---
 
 ## Architecture
