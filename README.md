@@ -1,20 +1,3 @@
-![OU Kalman Filter vs. RTS Smoother](docs/assets/ou_kalman_rts.png)
-
-```
-$ PYTHONPATH=. .venv/bin/python examples/ou_spread_calibration.py
-=== OU Spread State-Space Benchmark ===
-Steps: 250 | Valid obs: 235/250
-Kalman Filter RMSE vs latent X_t: 0.048231
-RTS Smoother  RMSE vs latent X_t: 0.037989
-Log-likelihood (with NaN gaps):  214.9314
-Innovations: mean_norm=0.0582, max_lag1_ac=-0.1368, spec_pass=True (LB p=0.1751)
-Joseph vs Naive PSD violations:  Joseph=0, Naive=0
-Zero-noise collapse P_filt norm: 0.00e+00
-MLE: kappa_hat=1.7533 (SE=0.6642), mu_hat=-0.0361 (SE=0.0501), sigma_hat=0.2975 (SE=0.0298)
-Half-life: tau_hat=0.3953 (delta-method SE=0.1498), near_boundary=False
-```
-
-# mit-quant-state-space-ou
 
 
 ![OU Kalman Filter vs. RTS Smoother](docs/assets/ou_kalman_rts.png)
@@ -32,6 +15,8 @@ Zero-noise collapse P_filt norm: 0.00e+00
 MLE: kappa_hat=1.7533 (SE=0.6642), mu_hat=-0.0361 (SE=0.0501), sigma_hat=0.2975 (SE=0.0298)
 Half-life: tau_hat=0.3953 (delta-method SE=0.1498), near_boundary=False
 ```
+
+# mit-quant-state-space-ou
 
 [![CI](https://github.com/aswiniquant/mit-quant-state-space-ou/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/aswiniquant/mit-quant-state-space-ou/actions/workflows/ci.yml)
 
