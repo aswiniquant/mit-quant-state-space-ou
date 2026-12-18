@@ -1,6 +1,23 @@
+[![CI](https://github.com/aswiniquant/mit-quant-state-space-ou/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/aswiniquant/mit-quant-state-space-ou/actions/workflows/ci.yml)
 
+# `mit-quant-state-space-ou`
+
+Linear-Gaussian Kalman filtering and Rauch–Tung–Striebel (RTS) smoothing, exact discrete Ornstein–Uhlenbeck (OU) state-space estimation with irregular time steps and missing observations, observed Fisher information with delta-method half-life standard errors, innovation diagnostics, and numerical invariant tests in Python (`NumPy`, `SciPy`).
+
+---
 
 ![OU Kalman Filter vs. RTS Smoother](docs/assets/ou_kalman_rts.png)
+
+
+| Metric | Value | Notes |
+| --- | --- | --- |
+| Filter / Smoother RMSE | `0.0482` / `0.0380` | vs. latent OU path ($N=250$, 235 valid obs) |
+| Innovation diagnostics | `LB p = 0.1751` | Passes specification (`mean_norm=0.0582`) |
+| Covariance stability | `0` PSD violations | Joseph vs. naive update; zero-noise norm `0.00e+00` |
+| MLE & half-life | `κ = 1.75 (SE 0.66)` | `τ = 0.40` (SE `0.15`), not near boundary |
+
+<details>
+<summary>Sample CLI output (<code>examples/ou_spread_calibration.py</code>)</summary>
 
 ```text
 $ PYTHONPATH=. .venv/bin/python examples/ou_spread_calibration.py
@@ -15,13 +32,6 @@ Zero-noise collapse P_filt norm: 0.00e+00
 MLE: kappa_hat=1.7533 (SE=0.6642), mu_hat=-0.0361 (SE=0.0501), sigma_hat=0.2975 (SE=0.0298)
 Half-life: tau_hat=0.3953 (delta-method SE=0.1498), near_boundary=False
 ```
-
-# mit-quant-state-space-ou
-
-[![CI](https://github.com/aswiniquant/mit-quant-state-space-ou/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/aswiniquant/mit-quant-state-space-ou/actions/workflows/ci.yml)
-
-Linear-Gaussian Kalman filtering and Rauch–Tung–Striebel (RTS) smoothing, exact discrete Ornstein–Uhlenbeck (OU) state-space estimation with irregular time steps and missing observations, observed Fisher information with delta-method half-life standard errors, innovation diagnostics, and numerical invariant tests in Python (`NumPy`, `SciPy`).
-
 ---
 
 ## Architecture
