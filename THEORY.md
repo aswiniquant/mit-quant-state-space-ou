@@ -1,4 +1,7 @@
-# `THEORY.md` — Linear-Gaussian State-Space Filtering, Martingale Diagnostics & Ornstein-Uhlenbeck Dynamics (with Explicit Asymptotic & Numerical Error Analysis)
+# `THEORY.md` 
+# Linear-Gaussian State-Space Filtering, Martingale Diagnostics & Ornstein-Uhlenbeck Dynamics (with Explicit Asymptotic & Numerical Error Analysis)
+
+---
 
 ## 1. Probability Space, Filtration & The $\text{OU} \to \text{Kalman}$ Bridge
 
@@ -9,6 +12,8 @@ Let $(\Omega, \mathcal{F}, \{\mathcal{F}_t\}_{t \ge 0}, \mathbb{P})$ be a comple
 - **Observation Filtration:** For discrete observation times $0 = t_0 < t_1 < \dots < t_T$, define $\mathcal{F}_k^y = \sigma(y_1, \dots, y_k)$ for $k \ge 1$, with $\mathcal{F}_0^y = \{\emptyset, \Omega\}$. Notice the nested structure $\mathcal{F}_j^y \subseteq \mathcal{F}_k^y$ for $0 \le j \le k$.
 - **Integrability:** Every state and observation random variable below has finite second moments under $\mathbb{P}$ so conditional expectations, covariances, and orthogonal projections are well-defined.
 - **Parameter Notation:** Let $\mu \in \mathbb{R}$ denote the long-run mean level of the Ornstein-Uhlenbeck process, $\kappa > 0$ the mean-reversion rate, $\sigma > 0$ the instantaneous diffusion volatility, and $\vartheta \in \Theta \subset \mathbb{R}^p$ the full model parameter vector (e.g., $\vartheta = (\kappa, \mu, \sigma, R)$).
+
+---
 
 ### 1.2 Continuous-Time Ornstein-Uhlenbeck Process
 Consider a mean-reverting Ornstein-Uhlenbeck (OU) process $\{X_t\}_{t \ge 0}$ governed by:
@@ -33,6 +38,8 @@ with independent increments $\{w_k\}_{k \ge 1}$. As $t \to \infty$ with $\kappa 
 
 - **Numerical Stability Remark ($\kappa \Delta t_k \to 0^+$):** In implementation (`src/ou_process.py`), evaluating $1 - e^{-\kappa \Delta t_k}$ directly via `1.0 - np.exp(...)` or dividing by $2\kappa$ near zero risks subtractive cancellation and division by zero. We evaluate $1 - e^{-a}$ using `-math.expm1(-a)` and switch to a small-argument Taylor expansion when $|\kappa \Delta t_k|$ is very small so $\frac{1 - e^{-2\kappa \Delta t_k}}{2\kappa} \to \Delta t_k$ smoothly.
 
+---
+
 ### 1.3 Embedding into the Linear-Gaussian State-Space Model
 Consider the discrete linear-Gaussian state-space model for $k = 1, \dots, T$:
 
@@ -44,6 +51,7 @@ with $x_0 \sim \mathcal{N}(\hat{x}_{0|-1}, P_{0|-1})$, mutually independent sequ
 
 - **$\text{OU} \to \text{Kalman}$ Bridge:** For a latent OU state observed through noisy measurements $y_k = H_k x_k + v_k$, set $F_k = e^{-\kappa \Delta t_k}$ and $Q_k = \frac{\sigma^2}{2\kappa}\left(1 - e^{-2\kappa \Delta t_k}\right)$, either with deterministic control offset $u_k = \mu(1 - e^{-\kappa \Delta t_k})$ and $B_k = I$, or via the augmented state $\tilde{x}_k = \begin{bmatrix} x_k \\ 1 \end{bmatrix}$ so the drift offset $\mu(1 - e^{-\kappa \Delta t_k})$ sits inside a homogeneous linear transition matrix.
 
+---
 ---
 
 ## 2. Theorem 1: MMSE Optimality, Gaussian Linearity & Degenerate Covariances
@@ -82,6 +90,9 @@ Given forward filtered estimates $(\hat{x}_{k|k}, P_{k|k})$ and one-step predict
   $$\hat{x}_{k|T}^s = \hat{x}_{k|k} + G_k\left(\hat{x}_{k+1|T}^s - \hat{x}_{k+1|k}\right), \qquad P_{k|T}^s = P_{k|k} + G_k\left(P_{k+1|T}^s - P_{k+1|k}\right)G_k^\top$$
 - **Covariance Reduction:** Conditioning on the full trajectory $y_{1:T}$ rather than $y_{1:k}$ reduces estimation uncertainty, yielding $P_{k|T}^s \preceq P_{k|k}$.
 
+---
+---
+
 ## 3. Theorem 2: Martingale Difference Sequence, Cumulative Martingale & Orthogonality
 
 Under the correctly specified linear-Gaussian model with respect to $\{\mathcal{F}_k^y\}_{k \ge 0}$:
@@ -95,6 +106,7 @@ Under the correctly specified linear-Gaussian model with respect to $\{\mathcal{
 - **Orthogonality to Estimation Error:** For any $1 \le j \le k$, $\nu_j$ is $\mathcal{F}_j^y$-measurable, hence $\mathcal{F}_k^y$-measurable since $\mathcal{F}_j^y \subseteq \mathcal{F}_k^y$. Using $\hat{x}_{k|k} = \mathbb{E}[x_k \mid \mathcal{F}_k^y]$:
   $$\mathbb{E}\!\left[(x_k - \hat{x}_{k|k})\nu_j^\top\right] = \mathbb{E}\!\left[\mathbb{E}\!\left[x_k - \hat{x}_{k|k} \,\middle|\, \mathcal{F}_k^y\right]\nu_j^\top\right] = 0$$
 
+---
 ---
 
 ## 4. Propositions: Joseph Covariance Stability & Prediction-Error Log-Likelihood
@@ -112,6 +124,7 @@ By the chain rule $p(y_{1:T}; \vartheta) = \prod_{k=1}^T p(y_k \mid y_{1:k-1}; \
 $$\ell(\vartheta) = \log p(y_{1:T}; \vartheta) = -\frac{1}{2}\sum_{k=1}^{T}\!\left(d_y \log(2\pi) + \log\det S_k(\vartheta) + \nu_k(\vartheta)^\top S_k(\vartheta)^{-1}\nu_k(\vartheta)\right)$$
 
 ---
+---
 
 ## 5. Asymptotic Error Analysis, Cholesky Numerics & Boundary Behavior
 
@@ -120,6 +133,8 @@ For $S_k \succ 0$ with lower-triangular Cholesky factor $L_k$ ($S_k = L_k L_k^\t
 - **Log-determinant:** $\log\det S_k = 2\sum_{i=1}^{d_y} \ln (L_k)_{ii}$, avoiding direct determinant overflow/underflow.
 - **Innovation quadratic & Kalman gain:** Solve $L_k z_k = \nu_k$ by forward substitution to get $\nu_k^\top S_k^{-1}\nu_k = \|z_k\|_2^2$. To compute $K_k$ from $S_k K_k^\top = H_k P_{k|k-1}^\top$, first solve $L_k Z_k = H_k P_{k|k-1}^\top$ by forward substitution, then solve $L_k^\top K_k^\top = Z_k$ by backward substitution, and transpose.
 - **Near-singularity handling:** When $S_k$ is nearly singular or ill-conditioned, small diagonal regularization (and checking conditioning) prevents silent numerical breakdown.
+
+---
 
 ### 5.2 Asymptotic Properties & OU Likelihood Profiling ($\hat{\kappa} \to 0^+$)
 For evenly spaced OU observations $x_k = \phi x_{k-1} + \mu(1 - \phi) + \varepsilon_k$ with step $\Delta t > 0$, $\phi = e^{-\kappa \Delta t} \in (0, 1)$, and $\varepsilon_k \sim \mathcal{N}\!\left(0, \sigma_\varepsilon^2\right)$ where $\sigma_\varepsilon^2 = \frac{\sigma^2}{2\kappa}(1 - \phi^2)$:
@@ -131,11 +146,12 @@ For evenly spaced OU observations $x_k = \phi x_{k-1} + \mu(1 - \phi) + \varepsi
   $$\mathrm{AsyVar}(\hat{\kappa}_T) = \frac{1 - \phi^2}{T\,\phi^2 (\Delta t)^2}, \qquad \mathrm{AsyVar}(\widehat{\tau}_{1/2,T}) = \left(\frac{\ln 2}{\kappa^2}\right)^2 \mathrm{AsyVar}(\hat{\kappa}_T)$$
 - **Near-Unit-Root / $\hat{\kappa} \to 0^+$ Regime:** Under local-to-unity scaling ($\kappa_T = c/T$), $\hat{\phi}_T$ converges at rate $T$ to a non-Gaussian functional distribution rather than a normal limit. In finite samples with weak mean reversion ($\kappa \Delta t$ small), $\hat{\phi}_T$ suffers downward persistence bias and $\widehat{\tau}_{1/2} = \frac{\ln 2}{\hat{\kappa}}$ becomes highly unstable/skewed as $\hat{\kappa} \to 0^+$. Profiling $\ell(\kappa, \mu, \sigma)$ over $\kappa$ (optimizing $(\mu, \sigma)$ for candidate $\kappa$) makes this likelihood surface and boundary sensitivity transparent.
 
----
-
 - **Observed Fisher Information & Delta-Method Half-Life SEs:** Around $(\hat{\kappa}, \hat{\mu}, \hat{\sigma})$, the negative Hessian of the log-likelihood, $\mathcal{I}_{\text{obs}}(\hat{\vartheta}) = -\nabla^2 \ell(\hat{\vartheta})$ (regularized on near-zero/ill-conditioned directions), provides an approximate parameter covariance $\widehat{\mathrm{Cov}}(\hat{\vartheta})$. By the delta method on $\tau_{1/2}(\kappa) = \frac{\ln 2}{\kappa}$:
   $$\widehat{\mathrm{SE}}(\widehat{\tau}_{1/2}) = \frac{\ln 2}{\hat{\kappa}^2}\,\widehat{\mathrm{SE}}(\hat{\kappa})$$
   with explicit boundary warnings emitted when $\hat{\kappa} \to 0^+$ or curvature is weak.
+
+---
+---
 
 ## 6. Mathematical-to-`pytest` Invariant Mapping
 
@@ -147,3 +163,6 @@ For evenly spaced OU observations $x_k = \phi x_{k-1} + \mu(1 - \phi) + \varepsi
 | **Proposition 2 & Sec. 5.1–5.2** | `src/kalman.py`, `src/ou_process.py` | Cholesky $\log\det S_k$ and two-stage triangular gain solve match reference linear algebra on SPD inputs; OU profile likelihood matches joint MLE; $\widehat{\tau}_{1/2}$ grows sharply as $\hat{\kappa} \to 0^+$. |
 | **RTS Smoother & `NaN` Gaps** | `src/kalman.py`, `src/ou_process.py` | Smoothed covariance satisfies $P_{k|T}^s \preceq P_{k|k}$ and `NaN`-injected observation steps match omitted-timestamp filtering/smoothing. |
 | **Observed Fisher & Spec Power** | `src/ou_process.py`, `src/diagnostics.py` | Finite-difference observed Fisher info produces finite delta-method half-life SEs with $\hat{\kappa} \to 0^+$ warnings; Ljung–Box / variance checks pass under true parameters and reject misspecified $\kappa$, $R_k$, or $\mu$ jumps. |
+
+---
+
