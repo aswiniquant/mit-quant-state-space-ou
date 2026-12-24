@@ -62,7 +62,7 @@ Half-life: tau_hat=0.3953 (delta-method SE=0.1498), near_boundary=False
 
 ---
 
-## Setup & Verification
+## Setup & Verification 
 
 ```bash
 cd ~/github-staging/mit-quant-state-space-ou
