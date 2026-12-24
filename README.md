@@ -76,3 +76,10 @@ pytest -v
 ```
 
 ---
+
+## Background & Provenance
+
+An independent, self-directed implementation inspired by publicly available MITx and MIT OpenCourseWare quantitative mathematics materials. It is not affiliated with MIT, and no official course enrollment or certificate is claimed. This repository organizes the discrete Ornstein–Uhlenbeck derivations, stabilized Kalman filter implementations, numerical sanity checks, and documentation cleanly as my own original work for portfolio presentation.
+
+---
+
